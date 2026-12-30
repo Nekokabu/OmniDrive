@@ -14,7 +14,7 @@ OmniDrive is a firmware modification for MediaTek MT1959-based optical disc driv
 | ---: | :---: | --- |
 | CD (ROM/R/RW) | ☑️ |
 | DVD (ROM/RAM/±R/±RW) | ☑️ |
-| SACD (single-layer/hybrid) | ✅ | Recognised as a DVD. Disc contents are encrypted/scrambled and are not decrypted. The layer of a hybrid disc (SACD/CD) alternates each time the disc is ejected and loaded.
+| SACD (single-layer/hybrid) | ⚠️ | Recognised as a DVD. Disc contents are encrypted/scrambled and are not decrypted. Hybrid discs alternate between the SACD and CD layers each time they are inserted, or can be switched with the layer switch flag of READ DISC RAW
 | BD (ROM/R/RE) | ☑️ |
 | BD-XL (R/RE) | ☑️ |
 | UHD-BD | ☑️ |

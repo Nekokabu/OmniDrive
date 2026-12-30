@@ -13,10 +13,21 @@ typedef unsigned int DWORD;
 typedef unsigned short WORD;
 typedef unsigned char BYTE;
 
+// hybrid SACD state, in unused part of disc structure memory
+#define NextLayerOffset 0x6FF4
+#define CurrentLayerOffset 0x6FF8
+#define HybridFoundOffset 0x6FFC
+#define LAYER_DVD 0x01
+#define LAYER_CD 0xCD
+
+// READ DISC RAW spoofs START STOP UNIT while switching layers
+#define SWITCHING_LAYER() (cdb[0] == 0x1B && (cdb[1] & 0x20))
+
 extern BYTE mediaType;
 extern DWORD BDDIOffset;
 extern BYTE forceUnitAccess;
 extern BYTE seekLayer;
+extern BYTE discChanged;
 extern BYTE isDiscPTP;
 extern DWORD memoryStart;
 extern DWORD discStructOffset;
@@ -28,6 +39,7 @@ extern DWORD layer0End;
 extern DWORD layer1End;
 extern DWORD layer2End;
 extern WORD readTimeCounter;
+extern WORD commandStartTime;
 
 extern void ChangeDiscRWMode(DWORD mode);
 extern DWORD SetErrorMode(DWORD discType, DWORD mask, DWORD mode);
@@ -48,25 +60,17 @@ extern DWORD ReadDVDTOC(DWORD unk);
 extern DWORD ReadFromDVDSector(DWORD block, DWORD frame, DWORD offset);
 extern DWORD DVDMinusReadCheck();
 extern void CopySectorToDiscStructMem(DWORD dest, WORD sectorNum);
-
-extern DWORD DVDMount(DWORD a, DWORD b, DWORD c, DWORD d);
-extern DWORD ReadDVDField(DWORD sector, DWORD offset, DWORD mode);
 extern DWORD LoadDisc();
+extern WORD GetTime(DWORD timer);
 extern void DecideDiscType();
-
-extern void WriteDiscStructMemByte(DWORD offset, BYTE value);
-extern void SacdHookFieldRead(void);
-extern void SacdUnhookFieldRead(void);
-extern void SacdFixPFI(DWORD tocResult);
+extern DWORD RemountDisc(DWORD layer);
 
 extern DWORD TocOffset;
 extern BYTE* DVDCharacteristicsPatchPtr;
 extern BYTE* DVDTOCReadPatchPtr;
-extern volatile DWORD* ReadDVDFieldPtr;
-extern DWORD ReadDVDFieldPtrValue;
-extern DWORD DVDStartReadReturnAddr;
-extern DWORD DVDEndReadReturnAddr;
-extern volatile BYTE* DiscIdPtr;
+extern BYTE* DVDStartPSNPatchPtr;
+extern BYTE* DVDEndPSNPatchPtr;
+extern BYTE* DiscIdPtr;
 extern DWORD DiscIdHasFocus;
 
 #endif

@@ -116,11 +116,28 @@ DWORD ReadDVDTOCHook(DWORD unk) {
     *DVDCharacteristicsPatchPtr = 0x19;
     *DVDTOCReadPatchPtr = 0x01;
 
-    // SACD support, see sacd.c
-    SacdHookFieldRead();
+    // SACDs have no start/end PSN in the control data, so skip these checks for DVD-ROM
+    BYTE isDVDROM = (mediaType & 0xF0) == 0x40;
+    *DVDStartPSNPatchPtr = isDVDROM ? 0xE0 : 0xD0; // beq -> b
+    *DVDEndPSNPatchPtr = isDVDROM ? 0xE0 : 0xD2; // bcs -> b
+
     DWORD ret = ReadDVDTOC(unk);
-    SacdUnhookFieldRead();
-    SacdFixPFI(ret);
+
+    DWORD startPSN = ReadDiscStructMemDWORD(0x5004);
+    if (ret && isDVDROM && startPSN != 0x30000 && startPSN != 0x31000) {
+        // most likely SACD, add PFI of a full single layer DVD-ROM
+        for (DWORD i = 0x5000; i < 0x5800; i++)
+            WriteDiscStructMemByte(i, 0x00);
+        WriteDiscStructMemByte(0x5000, 0x01);
+        WriteDiscStructMemByte(0x5001, 0x02);
+        WriteDiscStructMemByte(0x5002, 0x01);
+        WriteDiscStructMemByte(0x5005, 0x03);
+        WriteDiscStructMemByte(0x5009, 0x26);
+        WriteDiscStructMemByte(0x500A, 0x05);
+        WriteDiscStructMemByte(0x500B, 0x3F);
+        lastSector = 0x26053F;
+        layer0End = 0x26053F;
+    }
 
     if ((DiscIsMultiLayer()) && !isDiscPTP)
         EnableXGD();
@@ -267,6 +284,85 @@ void ReadCDRaw() {
     ReadCDDA();
 } 
 
+BYTE DiscIsHybrid() {
+    if (DiscIdHasFocus) // focus is at DVD depth, but the CD signal is higher
+        return DiscIdPtr[2] && DiscIdPtr[5] > DiscIdPtr[4] && DiscIdPtr[8] < 0x60 && DiscIdPtr[15] >= 0x0C && DiscIdPtr[15] <= 0x25;
+
+    if (DiscIdPtr[1] != 1)
+        return 0;
+
+    // drive sometimes misses the CD layer, so also check for a low DVD signal
+    return (DiscIdPtr[2] && DiscIdPtr[5] > DiscIdPtr[4]) || (DiscIdPtr[4] >= 0x20 && DiscIdPtr[4] < 0x38 && DiscIdPtr[7] < 0x90);
+}
+
+DWORD LoadDiscHook() {
+    DWORD ret = 0;
+
+    // hybrid discs alternate between SACD and CD, if one fails to load try the other
+    for (int i = 0; i < 2 && !ret; i++) {
+        BYTE layer = ReadDiscStructMemDWORD(NextLayerOffset) >> 24;
+        if (SWITCHING_LAYER())
+            layer = (cdb[1] & 0x01) ? LAYER_DVD : LAYER_CD;
+        else if (layer != LAYER_CD)
+            layer = LAYER_DVD;
+
+        WriteDiscStructMemByte(CurrentLayerOffset, layer);
+        WriteDiscStructMemByte(HybridFoundOffset, 0x00);
+
+        ret = LoadDisc();
+
+        if (!(ReadDiscStructMemDWORD(HybridFoundOffset) >> 24))
+            break;
+
+        WriteDiscStructMemByte(NextLayerOffset, layer == LAYER_CD ? LAYER_DVD : LAYER_CD);
+    }
+
+    return ret;
+}
+
+void DecideDiscTypeHook() {
+    BYTE saved[16];
+    BYTE isHybrid = DiscIsHybrid();
+
+    for (int i = 0; i < 16; i++)
+        saved[i] = DiscIdPtr[i];
+
+    if (isHybrid)
+        WriteDiscStructMemByte(HybridFoundOffset, 0x01);
+
+    // only show the wanted layer
+    if (isHybrid || SWITCHING_LAYER()) {
+        BYTE isCD = (ReadDiscStructMemDWORD(CurrentLayerOffset) >> 24) == LAYER_CD;
+        DiscIdPtr[1] = 0x01; // DVD layers found
+        DiscIdPtr[2] = isCD; // CD layers found
+        DiscIdPtr[5] = isCD ? 0xFF : 0x00; // CD signal level
+        if (isCD)
+            DiscIdPtr[8] = 0xC0;
+        DiscIdPtr[10] = 0x00;
+        DiscIdPtr[14] = 0x01; // skip low signal check
+    }
+
+    DecideDiscType();
+
+    for (int i = 0; i < 16; i++)
+        DiscIdPtr[i] = saved[i];
+}
+
+void SwitchLayer() {
+    cdb[0] = 0x1B; // spoof command to START STOP UNIT
+
+    if (RemountDisc(0)) {
+        // requested layer doesn't exist, go back to the default one
+        cdb[1] &= ~0x20;
+        RemountDisc(0);
+    }
+
+    cdb[0] = 0xC0;
+    cdb[1] &= ~0x20;
+    discChanged = 0; // no UNIT ATTENTION, host asked for the change
+    commandStartTime = GetTime(2); // remounting uses up the 9 second read timeout
+}
+
 void CmdOmniDriveReadDiscRaw() {
     if (!mediaType)
         ReturnSense(0x02, 0x3A, 0x00); // MEDIUM NOT PRESENT
@@ -274,6 +370,13 @@ void CmdOmniDriveReadDiscRaw() {
     readTimeCounter = 0;
 
     BYTE DiscType = cdb[1] & 0x03;
+
+    // switch to the CD/DVD (SACD) layer of a hybrid disc
+    if (mediaType && (cdb[1] & 0x20)) {
+        if ((DiscType == 0 && !(DiscIsCD())) || (DiscType == 1 && !(DiscIsDVD())))
+            SwitchLayer();
+    }
+
     if (DiscType == 0) {
         if (DiscIsCD())
             ReadCDRaw();

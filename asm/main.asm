@@ -15,14 +15,10 @@ CommandTableCustom:
     .d32 0x00
 
 .arm ; otherwise values are offset by 1
-    ReadDVDFieldPtr:
-        .d32 ReadDVDFieldPtrAddr
-    ReadDVDFieldPtrValue:
-        .d32 ReadDVDField+1
-    DVDStartReadReturnAddr:
-        .d32 DVDStartReadReturn
-    DVDEndReadReturnAddr:
-        .d32 DVDEndReadReturn
+    DVDStartPSNPatchPtr:
+        .d32 DVDStartPSNPatchAddr
+    DVDEndPSNPatchPtr:
+        .d32 DVDEndPSNPatchAddr
     DiscIdPtr:
         .d32 DiscIdAddr
     DiscIdHasFocus:
@@ -137,10 +133,6 @@ CommandTableCustom:
 
 .org ReadDVDTOCHookAddr
     bl ReadDVDTOCHook
-
-; SACD support
-.org DVDMountHookAddr
-    bl DVDMountHook
 
 .org LoadDiscHookAddr
     bl LoadDiscHook
